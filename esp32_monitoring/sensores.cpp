@@ -3,6 +3,7 @@
 #include <math.h>
 #include <string.h>
 #include "sensores.h"
+#include "config.h"
 
 namespace {
   constexpr int PIN_HUMEDAD_SUELO = 34;
@@ -32,7 +33,7 @@ void initializeSensors() {
 
 /** Indica si el ID pertenece a un sensor del controlador 3 con lectura implementada. */
 bool sensorAvailable(const char* sensorId) {
-  return sensorId && (strcmp(sensorId, "7") == 0 || strcmp(sensorId, "8") == 0 || strcmp(sensorId, "9") == 0);
+  return sensorId && (strcmp(sensorId, "7") == 0 || strcmp(sensorId, "8") == 0 || strcmp(sensorId, "9") == 0 || strcmp(sensorId, ID_TEMPERATURA) == 0);
 }
 
 /**
@@ -43,6 +44,10 @@ bool sensorAvailable(const char* sensorId) {
  */
 bool readSensorValue(const char* sensorId, float& value) {
   if (!sensorId) return false;
+  if (strcmp(sensorId, ID_TEMPERATURA) == 0) {
+    value = dht.readTemperature();
+    return isfinite(value) && value >= -273.15f;
+  }
   if (strcmp(sensorId, "7") == 0) {
     value = dht.readHumidity();
     return isfinite(value) && value >= 0 && value <= 100;

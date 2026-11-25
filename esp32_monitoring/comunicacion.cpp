@@ -1,5 +1,7 @@
 #include "comunicacion.h"
 #include "sensores.h"
+#include "bomba.h"
+#include <sys/time.h>
 #include <Arduino.h>
 #include <WiFi.h>
 #include <NetworkClientSecure.h>
@@ -12,13 +14,15 @@
 #include <freertos/task.h>
 #include <time.h>
 #include <math.h>
+#include <string.h>
+#include <ctype.h>
 #include "config.h"
 
 
 namespace {
 
 constexpr size_t SENSOR_COUNT = sizeof(SENSOR_CONFIGURATION) / sizeof(SENSOR_CONFIGURATION[0]);
-static_assert(SENSOR_COUNT > 0 && SENSOR_COUNT <= 3, "Configurar entre uno y tres sensores.");
+static_assert(SENSOR_COUNT > 0 && SENSOR_COUNT <= 4, "Configurar entre uno y cuatro sensores.");
 constexpr uint32_t NORMAL_INTERVAL_MS = 30000;
 constexpr uint32_t MAX_LEASE_MS = 60000;
 
@@ -84,17 +88,44 @@ void stopLive(size_t index) {
   sensors[index].intervalMs = NORMAL_INTERVAL_MS;
 }
 
-/** Procesa órdenes conocidas, confirma la frecuencia real y limita toda concesión a 60 segundos. */
+/** Comprueba la forma UUID v4 de las órdenes sin convertir el identificador. */
+bool validPumpRequestId(const String& id) {
+  if (id.length() != 36 || id[14] != '4' || (id[19] != '8' && id[19] != '9' && id[19] != 'a' && id[19] != 'b' && id[19] != 'A' && id[19] != 'B')) return false;
+  for (size_t i = 0; i < 36; i++) {
+    if (i == 8 || i == 13 || i == 18 || i == 23) { if (id[i] != '-') return false; }
+    else if (!isxdigit(static_cast<unsigned char>(id[i]))) return false;
+  }
+  return true;
+}
+
+/** Reserva un identificador hasta su vencimiento; rechaza si la caché está llena. */
+bool reservePumpRequest(const String& id, int64_t expiresAt, int64_t nowMs) {
+  struct Entry { String id; int64_t expiresAt = 0; };
+  static Entry recent[16];
+  int freeIndex = -1;
+  for (int i = 0; i < 16; i++) {
+    if (recent[i].expiresAt > nowMs && recent[i].id.equalsIgnoreCase(id)) return false;
+    if (recent[i].expiresAt <= nowMs && freeIndex < 0) freeIndex = i;
+  }
+  if (freeIndex < 0) return false;
+  recent[freeIndex].id = id;
+  recent[freeIndex].expiresAt = expiresAt;
+  return true;
+}
+
+/** Procesa monitoreo y pruebas de bomba; rechaza órdenes de activación vencidas o duplicadas. */
 void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   if (type == WStype_CONNECTED) {
     Serial.println("WebSocket conectado; esperando autenticacion del servidor.");
     return;
   }
   if (type == WStype_ERROR) {
+    stopPump();
     Serial.println("Error de WebSocket; revisar red, servidor, TLS y credencial.");
     return;
   }
   if (type == WStype_DISCONNECTED) {
+    stopPump();
     Serial.println("Conexion en vivo desconectada; se intentara reconectar.");
     for (size_t index = 0; index < SENSOR_COUNT; index++) stopLive(index);
     return;
@@ -104,6 +135,27 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   JsonDocument message;
   if (deserializeJson(message, payload, length)) { Serial.println("Mensaje WebSocket JSON invalido."); return; }
   const String kind = message["type"] | "";
+  if (kind == "pump.test" || kind == "pump.stop") {
+    const String requestId = message["requestId"] | "";
+    const int duration = message["durationSeconds"] | -1;
+    const int64_t expiresAt = message["expiresAt"] | int64_t(0);
+    timeval now;
+    gettimeofday(&now, nullptr);
+    const int64_t nowMs = int64_t(now.tv_sec) * 1000 + now.tv_usec / 1000;
+    const bool stopping = kind == "pump.stop";
+    const bool valid = validPumpRequestId(requestId) &&
+      (stopping ? duration == 0 : (now.tv_sec >= 1700000000 && duration == 3 && expiresAt > nowMs && expiresAt <= nowMs + 10000 && reservePumpRequest(requestId, expiresAt, nowMs)));
+    const bool accepted = valid && (stopping ? stopPump() : testPump());
+    JsonDocument ack;
+    ack["type"] = "pump.ack";
+    ack["requestId"] = requestId;
+    ack["accepted"] = accepted;
+    ack["state"] = accepted ? (stopping ? "off" : "on") : "rejected";
+    String response;
+    serializeJson(ack, response);
+    if (!channel.sendTXT(response)) stopPump();
+    return;
+  }
   if (kind == "monitoring.ready") {
     Serial.println("Conexion en vivo autenticada y lista.");
     return;
@@ -210,6 +262,12 @@ void initializeCommunication() {
       Serial.println("Configurar los identificadores reales de sensores en config.h.");
       for (;;) delay(1000);
     }
+    for (size_t other = 0; other < index; other++) {
+      if (strcmp(SENSOR_CONFIGURATION[index].id, SENSOR_CONFIGURATION[other].id) == 0) {
+        Serial.println("Cada sensor debe tener un identificador distinto.");
+        for (;;) delay(1000);
+      }
+    }
   }
   cacheMutex = xSemaphoreCreateMutex();
   if (!cacheMutex) { Serial.println("No se pudo crear la caché."); for (;;) delay(1000); }
@@ -235,6 +293,7 @@ void initializeCommunication() {
 /** Atiende órdenes y toma lecturas físicas; un vencimiento local siempre desactiva el modo rápido. */
 void processCommunication() {
   const wl_status_t estadoWifi = WiFi.status();
+  if (estadoWifi != WL_CONNECTED) stopPump();
   if (estadoWifi != ultimoEstadoWifi) {
     ultimoEstadoWifi = estadoWifi;
     Serial.printf("Estado Wi-Fi: %d%s.\n", static_cast<int>(estadoWifi), estadoWifi == WL_CONNECTED ? " (conectado)" : " (sin conexion)");
@@ -256,7 +315,7 @@ void processCommunication() {
     if (now - sensors[index].sampledAt < interval || !sensorAvailable(SENSOR_CONFIGURATION[index].id)) continue;
     sensors[index].sampledAt = now;
     float raw;
-    if (!readSensorValue(SENSOR_CONFIGURATION[index].id, raw) || !isfinite(raw) || raw < 0 || raw > 99999.99) {
+    if (!readSensorValue(SENSOR_CONFIGURATION[index].id, raw) || !isfinite(raw) || raw < -273.15 || raw > 99999.99) {
       xSemaphoreTake(cacheMutex, portMAX_DELAY);
       Serial.printf("Lectura invalida para sensor %s.\n", SENSOR_CONFIGURATION[index].id);
       sensors[index].hasValue = false;

@@ -14,6 +14,9 @@ constexpr uint16_t API_PORT = 443;
 // No usar el JWT de una persona ni publicar este archivo cuando tenga secretos.
 constexpr char ESP32_CREDENTIAL[] = "esp32_CONFIGURAR_CREDENCIAL";
 
-// IDs del controlador 3: humedad ambiental, nivel de agua y humedad del suelo.
+// Registrar Temperatura en el controlador 3 y colocar aquí el ID asignado.
+constexpr char ID_TEMPERATURA[] = "CONFIGURAR_ID_TEMPERATURA";
+
+// IDs del controlador 3: humedad ambiental, nivel de agua, suelo y temperatura.
 // El DHT11 requiere al menos dos segundos entre lecturas.
-constexpr SensorConfiguration SENSOR_CONFIGURATION[] = {{"7", 2000}, {"8", 2000}, {"9", 2000}};
+constexpr SensorConfiguration SENSOR_CONFIGURATION[] = {{"7", 2000}, {"8", 2000}, {"9", 2000}, {ID_TEMPERATURA, 2000}};

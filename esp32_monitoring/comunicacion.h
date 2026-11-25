@@ -8,7 +8,8 @@
 void initializeCommunication();
 
 /**
- * Procesa órdenes, vencimientos y muestreo físico sin esperar conexiones de red.
+ * Procesa órdenes de monitoreo y bomba, vencimientos y muestreo físico.
  * Debe invocarse continuamente desde loop(); publica las lecturas disponibles.
+ * El apagado temporizado de bomba funciona independientemente de las esperas de red.
  */
 void processCommunication();
