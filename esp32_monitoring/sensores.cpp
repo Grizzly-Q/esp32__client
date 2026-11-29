@@ -10,8 +10,8 @@ namespace {
   constexpr int PIN_NIVEL_AGUA_SUPERIOR = 18;
   constexpr int PIN_NIVEL_AGUA_INFERIOR = 19;
   constexpr int PIN_DHT = 4;
-  // Ambos flotadores se interpretan activos con LOW; verificar cada posición en la placa.
-  constexpr int NIVEL_FLOTADOR_ACTIVO = LOW;
+  // Ambos flotadores indican nivel alcanzado con HIGH según la observación de la placa.
+  constexpr int NIVEL_FLOTADOR_ACTIVO = HIGH;
   constexpr int TIPO_DHT = DHT11;
   // Referencias de demostración: sonda al aire y sumergida en agua.
   constexpr int SUELO_SECO_ADC = 4095;

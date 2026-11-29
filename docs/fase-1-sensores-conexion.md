@@ -15,7 +15,7 @@ Una respuesta HTTP 200 válida muestra las cantidades recibidas, insertadas y du
 5. Esperar al menos 30 segundos y comprobar `Telemetria aceptada` con cantidades coherentes. Consultar el historial de cada sensor mediante `GET /telemetry/sensors/{sensorId}/history?period=day` con JWT humano y comprobar valores, unidades y fechas recientes.
 6. Desconectar y restablecer Wi-Fi: verificar reconexión, reintento del mismo lote y ausencia de duplicados. No enviar lecturas ficticias a producción para probarlo.
 
-Suelo y nivel usan referencias de demostración. Se restituyó LOW como estado activo para ambos flotadores según la última observación del usuario; falta verificar cada posición en la placa y calibrar el suelo; los porcentajes de nivel no son una medición continua. Una respuesta de la API confirma recepción, no precisión física del sensor.
+Suelo y nivel usan referencias de demostración. Se invirtió la interpretación de ambos flotadores a HIGH activo según la observación del usuario; falta verificar cada posición y calibrar el suelo; los porcentajes de nivel no son una medición continua. Una respuesta de la API confirma recepción, no precisión física del sensor.
 
 ## Verificación pendiente
 
