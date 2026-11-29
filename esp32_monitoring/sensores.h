@@ -6,7 +6,7 @@ void initializeSensors();
 /**
  * Indica si el sensor tiene un driver disponible.
  * @param sensorId Identificador del sensor registrado en el servidor.
- * @returns true para los ID implementados del controlador 3; false en otro caso.
+ * @returns true para los ID implementados del controlador configurado; false en otro caso.
  */
 bool sensorAvailable(const char* sensorId);
 

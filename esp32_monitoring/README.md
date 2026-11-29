@@ -4,7 +4,7 @@ Abrir `esp32_monitoring.ino` en Arduino IDE. Seleccionar ESP32 Dev Module e inst
 
 Copiar `config.example.h` a `config.h` si no existe y completar allí el nombre y contraseña de Wi-Fi y la credencial privada del ESP32. No publicar `config.h` ni compartir credenciales. La placa necesita acceso a Internet y sincronización NTP. El certificado público está en `certificado_raiz.h`.
 
-El firmware está configurado para el controlador 3: ID 7 para humedad ambiental, 8 para nivel de agua y 9 para humedad del suelo. Registrar además un sensor de tipo `Temperatura` para el controlador 3 y colocar el ID asignado en `ID_TEMPERATURA` en `config.h`; el DHT11 enviará temperatura y humedad por separado. El programa no inicia la comunicación mientras falte ese ID.
+El firmware está configurado para el controlador 2 del Invernadero Demo 02: ID 4 para humedad ambiental, 6 para nivel de agua, 5 para suelo y 9 para temperatura. Los ID se verificaron en PostgreSQL el 28 de noviembre de 2026 y el sensor de temperatura se registró con unidad °C. Se configuran mediante constantes en config.h; no son pines físicos. El controlador 2 fue habilitado el 28 de noviembre de 2026; la conexión física sigue pendiente.
 
 Los pines son GPIO34 para la salida AO del sensor de suelo, GPIO18 para el flotador superior, GPIO19 para el inferior y GPIO4 para los datos del DHT11. Los flotadores se interpretan como contactos entre GPIO y GND: LOW significa activo. Verificar que cada uno esté activo cuando el agua alcanza su altura. GPIO4 interviene en el arranque; la salida AO no debe exceder 3,3 V. GPIO23 (D23) está reservado para la entrada de control del relé; conectar ahí la señal IN del módulo.
 
@@ -14,12 +14,22 @@ El Monitor serie usa 115200 baudios y muestra lecturas cada dos segundos. La com
 
 [Contrato de comunicación](../docs/protocolo.md).
 
+La [guía de fase 1](../docs/fase-1-sensores-conexion.md) describe la configuración, los mensajes esperados y la validación de lecturas contra el historial. La confirmación HTTP muestra recibidas, insertadas y duplicadas; los identificadores se validan antes de iniciar la comunicación.
+
+La [guía de fase 2](../docs/fase-2-monitoreo-alertas.md) explica el monitoreo solicitado por reglas internas, sin espectadores, y las pruebas de renovación, cancelación y reconexión.
+
 ## Prueba manual de bomba
 
-`bomba_config.h` reserva el GPIO23, pero mantiene `PUMP_TEST_ENABLED = false` y el nivel de activación en -1. Confirmar si el módulo de relé se activa con LOW o HIGH; configurar ese nivel y habilitar la prueba solo después de comprobar el cableado. Con la bomba desconectada, verificar que el relé permanezca apagado al arrancar y reiniciar, y probar la activación y el apagado. Nunca alimentar la bomba desde un GPIO.
+La [fase 3](../docs/fase-3-bomba.md) detalla la validación física y las pruebas del driver. La [fase 4](../docs/fase-4-riego-manual.md) incorpora la función local `startManualPump` de 1 a 30 minutos; su protocolo y endpoints con historial ya están implementados en código; la migración 13 y el servidor ya se publicaron; falta cargar la placa y validar físicamente. `PUMP_MANUAL_ENABLED` y `PUMP_TEST_ENABLED` están en `true` por solicitud del usuario.
+
+`bomba_config.h` usa GPIO23 y activación LOW (apagado HIGH), tomados como correctos por autorización del usuario el 29 de noviembre de 2026. `PUMP_TEST_ENABLED` y `PUMP_MANUAL_ENABLED` están en `true`; esta configuración no equivale a una prueba física realizada. Con la bomba desconectada, verificar que el relé permanezca apagado al arrancar y reiniciar, y probar la activación y el apagado. Nunca alimentar la bomba desde un GPIO.
 
 El servidor actualizado admite `POST /controllers/:id/pump/test` y `POST /controllers/:id/pump/stop` con access token ADMIN del invernadero. La primera orden activa la salida tres segundos como máximo mediante un temporizador ESP-IDF independiente del bucle de red. La segunda solicita apagado inmediato. También se apaga al detectar desconexión; no hay reintentos automáticos. La placa rechaza activaciones vencidas, duplicadas, simultáneas o sin configuración válida y confirma cada orden por `pump.ack`. La confirmación indica la salida aplicada, no caudal ni funcionamiento mecánico.
 
 Esta prueba es supervisada: no incluye interbloqueo por nivel de agua ni detección de trabajo en seco. Falta compilar y cargar esta versión en el ESP32 y verificar físicamente duración, apagado manual, pérdida de conexión y reinicio antes de conectar la bomba. El servidor actualizado se desplegó el 24/11/2026; aún falta la prueba de extremo a extremo con la placa.
 
 Para diagnosticar, reiniciar la placa con el Monitor serie a 115200 baudios y revisar los mensajes de Wi-Fi, NTP, WebSocket y telemetría. No compartir contraseñas ni credenciales. El estado HTTP de telemetría y la conexión WebSocket son independientes; que se envíe historial no garantiza monitoreo en vivo.
+
+El 29 de noviembre de 2026 se verificó la compilación completa con Espressif 4.0.0 y configuración de ejemplo; versiones y consumo de memoria en la [guía de fase 4](../docs/fase-4-riego-manual.md). No se ha cargado ni probado esta versión en hardware.
+
+Las [fases 5 y 6](../docs/fase-5-6-riego-automatico.md) incorporan riego por humedad decidido por el servidor. El comando irrigation.start distingue mode Manual y Automatico. PUMP_AUTOMATIC_ENABLED está habilitado localmente; cada invernadero necesita una configuración explícita del administrador.

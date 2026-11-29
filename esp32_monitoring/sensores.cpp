@@ -31,13 +31,13 @@ void initializeSensors() {
   dht.begin();
 }
 
-/** Indica si el ID pertenece a un sensor del controlador 3 con lectura implementada. */
+/** Indica si el ID pertenece a un sensor del controlador configurado con lectura implementada. */
 bool sensorAvailable(const char* sensorId) {
-  return sensorId && (strcmp(sensorId, "7") == 0 || strcmp(sensorId, "8") == 0 || strcmp(sensorId, "9") == 0 || strcmp(sensorId, ID_TEMPERATURA) == 0);
+  return sensorId && (strcmp(sensorId, ID_HUMEDAD_AMBIENTAL) == 0 || strcmp(sensorId, ID_NIVEL_AGUA) == 0 || strcmp(sensorId, ID_HUMEDAD_SUELO) == 0 || strcmp(sensorId, ID_TEMPERATURA) == 0);
 }
 
 /**
- * Lee el sensor del controlador 3; suelo y nivel son porcentajes de demostración.
+ * Lee el sensor del controlador configurado; suelo y nivel son porcentajes de demostración.
  * @param sensorId Identificador configurado en la API.
  * @param value Salida en la unidad registrada, por ejemplo porcentaje calibrado.
  * @returns true si la lectura es válida; false ante error o flotadores inconsistentes.
@@ -48,16 +48,16 @@ bool readSensorValue(const char* sensorId, float& value) {
     value = dht.readTemperature();
     return isfinite(value) && value >= -273.15f;
   }
-  if (strcmp(sensorId, "7") == 0) {
+  if (strcmp(sensorId, ID_HUMEDAD_AMBIENTAL) == 0) {
     value = dht.readHumidity();
     return isfinite(value) && value >= 0 && value <= 100;
   }
-  if (strcmp(sensorId, "9") == 0) {
+  if (strcmp(sensorId, ID_HUMEDAD_SUELO) == 0) {
     const int raw = analogRead(PIN_HUMEDAD_SUELO);
     value = constrain(100.0f * (SUELO_SECO_ADC - raw) / (SUELO_SECO_ADC - SUELO_EN_AGUA_ADC), 0.0f, 100.0f);
     return true;
   }
-  if (strcmp(sensorId, "8") == 0) {
+  if (strcmp(sensorId, ID_NIVEL_AGUA) == 0) {
     const bool superior = digitalRead(PIN_NIVEL_AGUA_SUPERIOR) == LOW;
     const bool inferior = digitalRead(PIN_NIVEL_AGUA_INFERIOR) == LOW;
     if (superior && !inferior) return false;

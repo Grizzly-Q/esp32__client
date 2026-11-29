@@ -1,6 +1,7 @@
 #include "comunicacion.h"
 #include "sensores.h"
 #include "bomba.h"
+#include "bomba_config.h"
 #include <sys/time.h>
 #include <Arduino.h>
 #include <WiFi.h>
@@ -17,6 +18,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "config.h"
+#include "validar_configuracion.h"
 
 
 namespace {
@@ -49,6 +51,11 @@ uint32_t readingCounter = 0;
 wl_status_t ultimoEstadoWifi = WL_IDLE_STATUS;
 bool horaInformada = false;
 uint32_t ultimoAvisoEspera = 0;
+// Conserva el fin pendiente en RAM hasta que el servidor confirme su persistencia.
+String manualOperationId;
+bool manualOperationFinished = false;
+String manualFinishReason;
+uint32_t lastManualNotification = 0;
 
 /** Compara plazos cortos y soporta el desbordamiento de millis(). */
 bool reached(uint32_t now, uint32_t deadline) {
@@ -89,7 +96,7 @@ void stopLive(size_t index) {
 }
 
 /** Comprueba la forma UUID v4 de las órdenes sin convertir el identificador. */
-bool validPumpRequestId(const String& id) {
+bool validRequestId(const String& id) {
   if (id.length() != 36 || id[14] != '4' || (id[19] != '8' && id[19] != '9' && id[19] != 'a' && id[19] != 'b' && id[19] != 'A' && id[19] != 'B')) return false;
   for (size_t i = 0; i < 36; i++) {
     if (i == 8 || i == 13 || i == 18 || i == 23) { if (id[i] != '-') return false; }
@@ -121,6 +128,7 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   }
   if (type == WStype_ERROR) {
     stopPump();
+    for (size_t index = 0; index < SENSOR_COUNT; index++) stopLive(index);
     Serial.println("Error de WebSocket; revisar red, servidor, TLS y credencial.");
     return;
   }
@@ -135,6 +143,47 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   JsonDocument message;
   if (deserializeJson(message, payload, length)) { Serial.println("Mensaje WebSocket JSON invalido."); return; }
   const String kind = message["type"] | "";
+  if (kind == "irrigation.finished.ack") {
+    const String id = message["requestId"] | "";
+    if (manualOperationFinished && id == manualOperationId) {
+      manualOperationId = String();
+      manualOperationFinished = false;
+    }
+    return;
+  }
+  if (kind == "irrigation.start" || kind == "irrigation.stop") {
+    const String id = message["requestId"] | "";
+    if (!validRequestId(id)) return;
+    const bool stopping = kind == "irrigation.stop";
+    bool accepted = false;
+    if (stopping) {
+      // Tras reiniciar se admite confirmar salida apagada para reconciliar el historial.
+      accepted = (!manualOperationId.length() || manualOperationId == id) && stopPump();
+    } else if (manualOperationId == id) {
+      accepted = !manualOperationFinished && isPumpRunning();
+    } else if (!manualOperationId.length()) {
+      const String mode = message["mode"] | "Manual";
+      const uint32_t minutes = message["durationMinutes"] | 0U;
+      const int64_t expiresAt = message["expiresAt"] | int64_t(0);
+      timeval now;
+      gettimeofday(&now, nullptr);
+      const int64_t nowMs = int64_t(now.tv_sec) * 1000 + now.tv_usec / 1000;
+      if ((mode == "Manual" || mode == "Automatico") && message["durationMinutes"].is<uint32_t>() && minutes >= 1 && minutes <= PUMP_MAX_MANUAL_MINUTES && now.tv_sec >= 1700000000 && expiresAt > nowMs && expiresAt <= nowMs + 10000 && reservePumpRequest(id, expiresAt, nowMs)) {
+        accepted = mode == "Automatico" ? startAutomaticPump(minutes) : startManualPump(minutes);
+        if (accepted) { manualOperationId = id; manualOperationFinished = false; }
+      }
+    }
+    JsonDocument ack;
+    ack["type"] = "irrigation.ack";
+    ack["requestId"] = id;
+    ack["action"] = stopping ? "stop" : "start";
+    ack["accepted"] = accepted;
+    if (stopping && accepted) ack["reason"] = manualOperationId == id && pumpEndedNaturally() ? "finished" : "cancelled";
+    String packet;
+    serializeJson(ack, packet);
+    if (!channel.sendTXT(packet) && accepted) stopPump();
+    return;
+  }
   if (kind == "pump.test" || kind == "pump.stop") {
     const String requestId = message["requestId"] | "";
     const int duration = message["durationSeconds"] | -1;
@@ -143,9 +192,9 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
     gettimeofday(&now, nullptr);
     const int64_t nowMs = int64_t(now.tv_sec) * 1000 + now.tv_usec / 1000;
     const bool stopping = kind == "pump.stop";
-    const bool valid = validPumpRequestId(requestId) &&
+    const bool valid = validRequestId(requestId) &&
       (stopping ? duration == 0 : (now.tv_sec >= 1700000000 && duration == 3 && expiresAt > nowMs && expiresAt <= nowMs + 10000 && reservePumpRequest(requestId, expiresAt, nowMs)));
-    const bool accepted = valid && (stopping ? stopPump() : testPump());
+    const bool accepted = valid && (stopping ? stopPump() : (!manualOperationId.length() && testPump()));
     JsonDocument ack;
     ack["type"] = "pump.ack";
     ack["requestId"] = requestId;
@@ -164,13 +213,16 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   const String sensorId = message["sensorId"] | "";
   const String requestId = message["requestId"] | "";
   const int index = sensorIndex(sensorId);
-  if (kind == "monitoring.stop") { if (index >= 0) stopLive(index); return; }
+  if (kind == "monitoring.stop") {
+    if (index >= 0 && validRequestId(requestId)) stopLive(index);
+    return;
+  }
 
   const uint32_t requested = message["intervalMs"] | 0U;
   const uint32_t duration = message["durationSeconds"] | 0U;
   const uint32_t minimum = index >= 0 ? SENSOR_CONFIGURATION[index].minimumIntervalMs : 30000;
   const uint32_t applied = requested > minimum ? requested : minimum;
-  const bool accepted = index >= 0 && requestId.length() == 36 && requested >= 1000 && requested <= 10000 && applied <= 30000 && duration > 0 && duration <= MAX_LEASE_MS / 1000 && sensorAvailable(SENSOR_CONFIGURATION[index].id);
+  const bool accepted = index >= 0 && validRequestId(requestId) && message["intervalMs"].is<uint32_t>() && message["durationSeconds"].is<uint32_t>() && requested >= 1000 && requested <= 10000 && applied <= 30000 && duration > 0 && duration <= MAX_LEASE_MS / 1000 && sensorAvailable(SENSOR_CONFIGURATION[index].id);
 
   JsonDocument ack;
   ack["type"] = "monitoring.ack";
@@ -183,7 +235,11 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   Serial.printf("Monitoreo: sensor %s, solicitado %lu ms, aceptado: %s, aplicado %lu ms.\n",
                 sensorId.c_str(), static_cast<unsigned long>(requested), accepted ? "si" : "no", static_cast<unsigned long>(applied));
   const bool sent = channel.sendTXT(response);
-  if (!sent) Serial.println("No se pudo enviar la confirmacion de monitoreo.");
+  if (!sent) {
+    // No continuar un flujo cuya orden nueva no pudo confirmarse al servidor.
+    if (index >= 0) stopLive(index);
+    Serial.println("No se pudo enviar la confirmacion; monitoreo detenido.");
+  }
   if (!accepted || !sent) return;
   sensors[index].requestId = requestId;
   sensors[index].intervalMs = applied;
@@ -234,7 +290,17 @@ void normalSender(void*) {
           http.addHeader("Content-Type", "application/json");
           http.addHeader("Authorization", String("Bearer ") + ESP32_CREDENTIAL);
           const int status = http.POST(pending);
-          if (status == 200) { Serial.println("Lecturas historicas enviadas."); pending = String(); }
+          if (status == 200) {
+            JsonDocument result;
+            if (!deserializeJson(result, http.getString()) && result["received"].is<unsigned>() && result["inserted"].is<unsigned>() && result["duplicates"].is<unsigned>()) {
+              Serial.printf("Telemetria aceptada: recibidas=%u, insertadas=%u, duplicadas=%u.\n",
+                            result["received"].as<unsigned>(), result["inserted"].as<unsigned>(), result["duplicates"].as<unsigned>());
+              pending = String();
+            } else {
+              // Conservar el lote permite reintentar sin duplicar lecturas ya aceptadas.
+              Serial.println("Respuesta HTTP 200 sin confirmacion valida; se reintentara el mismo lote.");
+            }
+          }
           else if (status >= 400 && status < 500 && status != 429) {
             Serial.printf("Telemetría rechazada (%d): revisar clave, sensores y contrato.\n", status);
             pending = String();
@@ -258,8 +324,12 @@ void initializeCommunication() {
     for (;;) delay(1000);
   }
   for (size_t index = 0; index < SENSOR_COUNT; index++) {
-    if (String(SENSOR_CONFIGURATION[index].id).indexOf("CONFIGURAR") >= 0) {
-      Serial.println("Configurar los identificadores reales de sensores en config.h.");
+    if (!validSensorId(SENSOR_CONFIGURATION[index].id)) {
+      Serial.printf("Sensor en posicion %u: configurar un ID bigint positivo real en config.h.\n", static_cast<unsigned>(index + 1));
+      for (;;) delay(1000);
+    }
+    if (SENSOR_CONFIGURATION[index].minimumIntervalMs < 2000 || SENSOR_CONFIGURATION[index].minimumIntervalMs > 30000 || !sensorAvailable(SENSOR_CONFIGURATION[index].id)) {
+      Serial.printf("Sensor en posicion %u: revisar driver e intervalo (2000 a 30000 ms).\n", static_cast<unsigned>(index + 1));
       for (;;) delay(1000);
     }
     for (size_t other = 0; other < index; other++) {
@@ -307,9 +377,27 @@ void processCommunication() {
   }
   if (WiFi.status() == WL_CONNECTED && time(nullptr) >= 1700000000) channel.loop();
   else for (size_t index = 0; index < SENSOR_COUNT; index++) stopLive(index);
+  if (manualOperationId.length() && !manualOperationFinished && !isPumpRunning()) {
+    manualOperationFinished = true;
+    manualFinishReason = pumpEndedNaturally() ? "finished" : "cancelled";
+    lastManualNotification = millis() - 2000;
+  }
+  if (manualOperationFinished && channel.isConnected() && millis() - lastManualNotification >= 2000) {
+    JsonDocument done;
+    done["type"] = "irrigation.finished";
+    done["requestId"] = manualOperationId;
+    done["reason"] = manualFinishReason;
+    String packet;
+    serializeJson(done, packet);
+    channel.sendTXT(packet);
+    lastManualNotification = millis();
+  }
   for (size_t index = 0; index < SENSOR_COUNT; index++) {
     const uint32_t now = millis();
-    if (sensors[index].live && reached(now, sensors[index].leaseUntil)) stopLive(index);
+    if (sensors[index].live && reached(now, sensors[index].leaseUntil)) {
+      Serial.printf("Concesion vencida para sensor %s; vuelve a frecuencia normal.\n", SENSOR_CONFIGURATION[index].id);
+      stopLive(index);
+    }
     const uint32_t normalMinimum = SENSOR_CONFIGURATION[index].minimumIntervalMs > NORMAL_INTERVAL_MS ? SENSOR_CONFIGURATION[index].minimumIntervalMs : NORMAL_INTERVAL_MS;
     const uint32_t interval = sensors[index].live ? sensors[index].intervalMs : normalMinimum;
     if (now - sensors[index].sampledAt < interval || !sensorAvailable(SENSOR_CONFIGURATION[index].id)) continue;

@@ -1,58 +1,33 @@
 # Cliente ESP32 del invernadero
 
-Código para cargar en una placa ESP32 con Arduino IDE, independiente del repositorio del servidor. Un firmware es el programa que se ejecuta en la placa; el archivo `.ino` es el sketch que abre Arduino IDE.
+Firmware Arduino independiente del servidor NestJS. Lee DHT11, humedad del suelo y dos flotadores; envía mediciones por HTTPS y atiende monitoreo y riego por WebSocket seguro.
 
-## Archivos
+## Organización
 
-- `esp32_monitoring/esp32_monitoring.ino`: punto de entrada con `setup()` y `loop()`.
-- `esp32_monitoring/sensores.h` y `sensores.cpp`: interfaz y drivers físicos pendientes.
-- `esp32_monitoring/comunicacion.h` y `comunicacion.cpp`: Wi-Fi, HTTPS, WSS y muestreo.
-- `esp32_monitoring/configuracion_tipos.h`: tipo compartido de configuración de sensores.
-- `esp32_monitoring/certificado_raiz.h`: certificado público ISRG Root X1 verificado con el dominio.
-- `esp32_monitoring/config.h`: configuración privada local, excluida de Git.
-- `esp32_monitoring/config.example.h`: plantilla de configuración sin credenciales reales.
-- `esp32_monitoring/README.md`: detalles técnicos y limitaciones del firmware.
-- `docs/protocolo.md`: mensajes que intercambia la placa con el servidor.
+- `esp32_monitoring.ino`: arranque y bucle principal.
+- `sensores.cpp`: DHT11 en GPIO4, suelo en GPIO34 y flotadores en GPIO18/19.
+- `comunicacion.cpp`: Wi-Fi, NTP, TLS, telemetría y órdenes confirmadas.
+- `bomba.cpp` y `bomba_config.h`: relé GPIO23, apagado por temporizador y exclusión entre prueba, manual y automático.
+- `config.h`: configuración privada excluida de Git; `config.example.h` es la plantilla sin secretos.
 
-## Primeros pasos en Arduino IDE
+## Configuración y carga
 
-1. Instalar Arduino IDE y conectar el ESP32 mediante un cable USB que permita transferir datos.
-2. Instalar el paquete de placas **esp32 de Espressif Systems**, versión 3.x, desde el Gestor de placas. La guía oficial está en https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html.
-3. Seleccionar el modelo exacto de placa y su puerto USB en Arduino IDE. El modelo todavía está pendiente de confirmar.
-4. Desde el Gestor de bibliotecas instalar **WebSockets** de Markus Sattler y **ArduinoJson** versión 7.x.
-5. Abrir `esp32_monitoring/esp32_monitoring.ino`. Conservar el nombre de esa carpeta: Arduino exige que coincida con el archivo principal.
-6. Usar el `config.h` local ya creado; si no está presente en la copia, copiar `config.example.h` como `config.h`. El dominio `invernadero-api.jair77253.workers.dev`, el puerto 443 y el certificado raíz ya están configurados. Completar el nombre y contraseña de tu red Wi-Fi existente y la credencial propia del controlador. La placa se conecta como cliente; no crea una red Wi-Fi. No publicar `config.h`.
-7. Registrar los sensores en el servidor y usar sus identificadores en `SENSOR_CONFIGURATION`. Cada sensor físico tiene su propio ID, incluso cuando dos miden humedad del suelo.
-8. Completar los drivers de los sensores cuando se definan sus modelos, pines y calibración. Las funciones pendientes están en `sensores.cpp`: `initializeSensors()`, `sensorAvailable()` y `readSensorValue()`.
-9. Pulsar **Verificar** para compilar y después **Subir** para grabar la placa. Abrir el Monitor serie a 115200 baudios, la velocidad indicada por `Serial.begin()` en el sketch para revisar su ejecución.
+Abrir `esp32_monitoring/esp32_monitoring.ino` en Arduino IDE y seleccionar la placa y puerto correspondientes. La compilación se verificó para ESP32 Dev Module con núcleo Espressif 4.0.0, DHT sensor library 1.4.7, Adafruit Unified Sensor 1.1.15, WebSockets 2.7.2 y ArduinoJson 7.4.2.
 
-Por ahora se conocen dos sensores de humedad del suelo y uno de nivel de agua; queda por confirmar si habrá un cuarto. No se asignaron pines ni drivers porque todavía no se conocen los modelos. El programa no generará mediciones hasta completar esa parte. Además, el servidor debe permitir registrar dos sensores del mismo tipo; ese ajuste de base de datos sigue pendiente.
+Completar Wi-Fi en `config.h` y conservar la credencial propia del equipo. La configuración actual corresponde al controlador 2 del Invernadero Demo 02: humedad ambiental 4, suelo 5, nivel 6 y temperatura 9. Los ID son registros de la API, no pines. El controlador está habilitado administrativamente.
 
-El envío histórico usa HTTPS aproximadamente cada 30 segundos. Una conexión WSS recibe solicitudes temporales para enviar un sensor con mayor frecuencia, según su capacidad física. Ese modo caduca localmente a los 60 segundos si no se renueva.
+GPIO23 con encendido LOW y apagado HIGH son los datos de trabajo autorizados por el usuario. Las funciones de bomba están habilitadas en el código. Un arranque no inicia riego: se requiere una orden válida del servidor. El modo automático requiere además una configuración activa del invernadero y una lectura nueva por debajo del umbral.
 
-## Guardarlo en un repositorio
+Compilar y cargar con la configuración privada; el Monitor serie usa 115200 baudios. No publicar config.h ni sustituir la validación TLS por setInsecure. El firmware usa una red Wi-Fi existente y no crea un punto de acceso.
 
-Desde PowerShell, estando en esta carpeta, puedes iniciar el repositorio:
+## Funcionalidades y documentación
 
-```powershell
-git init -b main
-git add .
-git status
-git commit -m "Agregar cliente ESP32 para Arduino IDE"
-```
+- [Fase 1: sensores y conexión](docs/fase-1-sensores-conexion.md).
+- [Fase 2: monitoreo para alertas](docs/fase-2-monitoreo-alertas.md).
+- [Fase 3: prueba de bomba](docs/fase-3-bomba.md).
+- [Fase 4: riego manual confirmado](docs/fase-4-riego-manual.md).
+- [Fases 5 y 6: configuración y riego automático](docs/fase-5-6-riego-automatico.md).
+- [Protocolo base de comunicación](docs/protocolo.md).
+- [Detalle del sketch](esp32_monitoring/README.md).
 
-Antes del commit, comprobar que `config.h` no aparece entre los archivos preparados. Después puedes crear un repositorio vacío en tu proveedor Git y conectar su URL mediante `git remote add origin <URL>`. No se ha creado ni publicado ningún repositorio remoto.
-
-## Verificación pendiente
-
-Este sketch todavía requiere compilación en Arduino IDE y pruebas en la placa real. Los modelos de sensores, conexiones eléctricas y calibración deben definirse antes de usar mediciones reales.
-
-## Llevar el proyecto a tu laptop
-
-Copiar la carpeta completa `esp32_monitoring`, incluidos todos los `.h`, `.cpp` y el `config.h` privado si ya lo completaste. Git no copia `config.h` porque está excluido; en ese caso crearlo desde la plantilla en la laptop. Instalar allí las placas y bibliotecas y abrir únicamente `esp32_monitoring.ino`: Arduino compila también los `.cpp` de la carpeta y carga un solo programa en la placa.
-
-## HTTPS y WSS del servidor desplegado
-
-HTTPS protege los envíos históricos; WSS protege el canal de órdenes WebSocket. Cloudflare presenta el certificado público del dominio y el ESP32 comprueba su cadena con `certificado_raiz.h`; no se necesita instalar un certificado privado en la placa ni usar `setInsecure()`.
-
-El 24/10/2026 se verificó el nombre del dominio, la cadena hasta ISRG Root X1 y la compatibilidad TLS 1.2 desde este equipo. Una petición con identificador `ESP32HTTPClient` a `/controllers/me` llegó a la API y devolvió 401 al no incluir credencial, como corresponde. Esto no sustituye la prueba autenticada con el ESP32 real. Si Cloudflare cambia la autoridad certificadora, revisar y actualizar la raíz de confianza. La clave del controlador es independiente del certificado y todavía debe emitirse en el servidor.
+Suelo y nivel todavía utilizan referencias de demostración. Se verificaron compilación completa y pruebas simuladas; las comprobaciones físicas y de conectividad de esta versión se realizarán posteriormente. No hay interbloqueo por caudal o nivel de agua.
