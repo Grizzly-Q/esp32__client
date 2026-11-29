@@ -8,7 +8,7 @@ La aceptación, parada y finalización usan los mismos mensajes confirmados de f
 
 Tras un ciclo no se riega otra vez solo porque el suelo siga bajo. Se requieren al menos 60 segundos desde su fin y una muestra recuperada hasta el mínimo para rearmar, antes de un descenso nuevo. El servidor persiste ese estado; no reproduce lecturas viejas después de reiniciar ni reenvía encendidos.
 
-Los datos físicos de trabajo siguen siendo GPIO23 y activación LOW por autorización del usuario. La lógica, las pruebas nativas y la compilación no sustituyen las comprobaciones con Wi-Fi y hardware acordadas para más adelante. El automático no incorpora un interbloqueo por nivel de agua o caudal.
+La configuración usa GPIO23 y activación HIGH: con el reposo HIGH anterior, la bomba arrancó al conectar su fuente. El nuevo reposo LOW aún requiere prueba física. La lógica, las pruebas nativas y la compilación no sustituyen las comprobaciones con Wi-Fi y hardware acordadas para más adelante. El automático no incorpora un interbloqueo por nivel de agua o caudal.
 
 ## Compilación repetible sin secretos
 

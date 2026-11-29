@@ -10,6 +10,8 @@ namespace {
   constexpr int PIN_NIVEL_AGUA_SUPERIOR = 18;
   constexpr int PIN_NIVEL_AGUA_INFERIOR = 19;
   constexpr int PIN_DHT = 4;
+  // Ambos flotadores indican nivel alcanzado con HIGH según la observación de la placa.
+  constexpr int NIVEL_FLOTADOR_ACTIVO = HIGH;
   constexpr int TIPO_DHT = DHT11;
   // Referencias de demostración: sonda al aire y sumergida en agua.
   constexpr int SUELO_SECO_ADC = 4095;
@@ -21,7 +23,7 @@ namespace {
 
 /**
  * Inicializa el ADC, las entradas de los flotadores y el DHT11.
- * Los flotadores se consideran contactos entre GPIO y GND; verificar su orientación.
+ * INPUT_PULLUP mantiene HIGH cuando el contacto está abierto; la interpretación física debe verificarse.
  */
 void initializeSensors() {
   analogReadResolution(12);
@@ -58,8 +60,8 @@ bool readSensorValue(const char* sensorId, float& value) {
     return true;
   }
   if (strcmp(sensorId, ID_NIVEL_AGUA) == 0) {
-    const bool superior = digitalRead(PIN_NIVEL_AGUA_SUPERIOR) == LOW;
-    const bool inferior = digitalRead(PIN_NIVEL_AGUA_INFERIOR) == LOW;
+    const bool superior = digitalRead(PIN_NIVEL_AGUA_SUPERIOR) == NIVEL_FLOTADOR_ACTIVO;
+    const bool inferior = digitalRead(PIN_NIVEL_AGUA_INFERIOR) == NIVEL_FLOTADOR_ACTIVO;
     if (superior && !inferior) return false;
     // Valores representativos, no mediciones exactas del nivel.
     value = superior ? 80.0f : (inferior ? 45.0f : 10.0f);
@@ -79,9 +81,9 @@ void processSensors() {
   ultimaLectura = millis();
 
   const int humedadSueloRaw = analogRead(PIN_HUMEDAD_SUELO);
-  // Con INPUT_PULLUP y el contacto conectado a GND, LOW significa circuito cerrado.
-  const bool nivelSuperiorActivo = digitalRead(PIN_NIVEL_AGUA_SUPERIOR) == LOW;
-  const bool nivelInferiorActivo = digitalRead(PIN_NIVEL_AGUA_INFERIOR) == LOW;
+  // La misma interpretación se usa para diagnóstico y para las mediciones enviadas.
+  const bool nivelSuperiorActivo = digitalRead(PIN_NIVEL_AGUA_SUPERIOR) == NIVEL_FLOTADOR_ACTIVO;
+  const bool nivelInferiorActivo = digitalRead(PIN_NIVEL_AGUA_INFERIOR) == NIVEL_FLOTADOR_ACTIVO;
   const float humedadAmbiente = dht.readHumidity();
   const float temperatura = dht.readTemperature();
 

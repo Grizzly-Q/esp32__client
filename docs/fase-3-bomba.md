@@ -4,7 +4,7 @@
 
 `testPump()` activa una prueba de tres segundos cuando la configuración lo permite. `stopPump()` apaga inmediatamente. Un temporizador ESP-IDF independiente del bucle de red apaga la salida al terminar. Se rechazan activaciones simultáneas y no se activa la salida si falla la programación del temporizador. Las órdenes existentes del servidor son `POST /controllers/2/pump/test` y `POST /controllers/2/pump/stop`, con JWT ADMIN del invernadero.
 
-`bomba_config.h` habilita la prueba y el riego manual con GPIO23, encendido LOW y apagado HIGH por solicitud del usuario del 29 de noviembre de 2026. Se adoptan esos datos como correctos para continuar; no se realizó una prueba física. El firmware actualizado debe cargarse antes de usarlo.
+`bomba_config.h` habilita la prueba y el riego manual con GPIO23, encendido HIGH y reposo LOW. El cambio responde a la prueba del 29 de noviembre: con el reposo HIGH anterior la bomba arrancó al conectar su fuente. La nueva configuración aún no se ha probado físicamente. El firmware actualizado debe cargarse antes de usarlo.
 
 ## Verificación física pendiente
 

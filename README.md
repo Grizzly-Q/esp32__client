@@ -16,7 +16,7 @@ Abrir `esp32_monitoring/esp32_monitoring.ino` en Arduino IDE y seleccionar la pl
 
 Completar Wi-Fi en `config.h` y conservar la credencial propia del equipo. La configuración actual corresponde al controlador 2 del Invernadero Demo 02: humedad ambiental 4, suelo 5, nivel 6 y temperatura 9. Los ID son registros de la API, no pines. El controlador está habilitado administrativamente.
 
-GPIO23 con encendido LOW y apagado HIGH son los datos de trabajo autorizados por el usuario. Las funciones de bomba están habilitadas en el código. Un arranque no inicia riego: se requiere una orden válida del servidor. El modo automático requiere además una configuración activa del invernadero y una lectura nueva por debajo del umbral.
+GPIO23 usa encendido HIGH y reposo LOW según la prueba de la conexión actual. Las funciones de bomba están habilitadas en el código. La lógica solicita reposo al iniciar; el estado eléctrico durante el arranque todavía requiere comprobación. El modo automático requiere además una configuración activa del invernadero y una lectura nueva por debajo del umbral.
 
 Compilar y cargar con la configuración privada; el Monitor serie usa 115200 baudios. No publicar config.h ni sustituir la validación TLS por setInsecure. El firmware usa una red Wi-Fi existente y no crea un punto de acceso.
 
